@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>OSINT Mobile</title>
+    <!-- Cytoscape.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+    <style>
+        :root {
+            --bg: #121212;
+            --surface: #1e1e1e;
+            --primary: #bb86fc;
+            --secondary: #03dac6;
+            --text: #e0e0e0;
+            --text-muted: #a0a0a0;
+        }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        /* Header */
+        header { padding: 15px; background: var(--surface); border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        h1 { margin: 0; font-size: 1.2rem; color: var(--primary); }
+        
+        /* Main Content */
+        main { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+        
+        /* Graph Container */
+        #cy { flex: 1; width: 100%; height: 100%; background: #000; }
+        
+        /* Controls */
+        .controls { padding: 10px; background: var(--surface); border-top: 1px solid #333; display: flex; gap: 10px; }
+        input[type="text"] { flex: 1; padding: 10px; border-radius: 5px; border: 1px solid #444; background: #333; color: white; }
+        button { padding: 10px 15px; border-radius: 5px; border: none; background: var(--primary); color: black; font-weight: bold; cursor: pointer; }
+        button:disabled { opacity: 0.5; }
+        
+        /* Logs Panel */
+        #logs { height: 150px; overflow-y: auto; background: #000; padding: 10px; font-family: monospace; font-size: 0.8rem; border-top: 1px solid #333; display: none; }
+        #logs.open { display: block; }
+        .log-entry { margin: 2px 0; border-left: 3px solid transparent; padding-left: 5px; }
+        .log-info { border-color: var(--primary); color: #aaa; }
+        .log-success { border-color: var(--secondary); color: #fff; }
+        .log-error { border-color: red; color: #ff6b6b; }
+        
+        /* Mobile Adjustments */
+        @media (max-width: 600px) {
+            .controls { flex-direction: column; }
+            button { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>🔍 OSINT Mobile</h1>
+        <button onclick="toggleLogs()" style="background: transparent; color: var(--primary); border: 1px solid var(--primary);">Logs</button>
+    </header>
+    
+    <main>
+        <div id="cy"></div>
+        <div id="logs"></div>
+    </main>
+    
+    <div class="controls">
+        <input type="text" id="queryInput" placeholder="Digite o alvo (Nome, Email, Domínio...)">
+        <button id="btnSearch" onclick="startSearch()">Buscar</button>
+    </div>
+
+    <script>
+        // Initialize Cytoscape
+        const cy = cytoscape({
+            container: document.getElementById('cy'),
+            elements: [],
+            style: [
+                { selector: 'node', style: { 'shape': 'ellipse', 'background-color': '#bb86fc', 'label': 'data(label)' } },
+                { selector: 'edge', style: { 'width': 1, 'line-color': '#ccc', 'target-arrow-color': '#ccc', 'target-arrow-shape': 'triangle' } }
+            ],
+            layout: {
+                name: 'cose',
+                animate: true,
+                animationDuration: 500
+            },
+            userPanningEnabled: false,
+            userZoomingEnabled: false
+        });
+
+        let eventSource = null;
+
+        function toggleLogs() {
+            document.getElementById('logs').classList.toggle('open');
+        }
+
+        function log(msg, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `log-entry log-${type}`;
+            div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            const logsContainer = document.getElementById('logs');
+            logsContainer.appendChild(div);
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+        }
+
+        async function startSearch() {
+            const query = document.getElementById('queryInput').value;
+            if (!query) return;
+            
+            const btn = document.getElementById('btnSearch');
+            btn.disabled = true;
+            btn.textContent = "Buscando...";
+            
+            // Clear previous graph
+            cy.elements().remove();
+            document.getElementById('logs').innerHTML = '';
+            
+            // Create Event Source
+            eventSource = new EventSource(`/api/search?q=${encodeURIComponent(query)}`);
+            
+            eventSource.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                log(data.message, data.type);
+                
+                if (data.type === 'node') {
+                    cy.add({
+                        group: 'nodes',
+                        data: { id: data.id, label: data.value, type: data.type }
+                    });
+                } else if (data.type === 'edge') {
+                    cy.add({
+                        group: 'edges',
+                        data: { id: `${data.source}_${data.target}`, source: data.source, target: data.target, label: data.relation }
+                    });
+                } else if (data.type === 'complete') {
+                    eventSource.close();
+                    btn.disabled = false;
+                    btn.textContent = "Buscar";
+                    log("Busca finalizada!", "success");
+                }
+            };
+            
+            eventSource.onerror = (err) => {
+                log("Erro na conexão", "error");
+                eventSource.close();
+                btn.disabled = false;
+            };
+        }
+    </script>
+</body>
+</html>
