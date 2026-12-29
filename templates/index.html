@@ -1,145 +1,110 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>OSINT Mobile</title>
-    <!-- Cytoscape.js -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
-    <style>
-        :root {
-            --bg: #121212;
-            --surface: #1e1e1e;
-            --primary: #bb86fc;
-            --secondary: #03dac6;
-            --text: #e0e0e0;
-            --text-muted: #a0a0a0;
-        }
-        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-        
-        /* Header */
-        header { padding: 15px; background: var(--surface); border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
-        h1 { margin: 0; font-size: 1.2rem; color: var(--primary); }
-        
-        /* Main Content */
-        main { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
-        
-        /* Graph Container */
-        #cy { flex: 1; width: 100%; height: 100%; background: #000; }
-        
-        /* Controls */
-        .controls { padding: 10px; background: var(--surface); border-top: 1px solid #333; display: flex; gap: 10px; }
-        input[type="text"] { flex: 1; padding: 10px; border-radius: 5px; border: 1px solid #444; background: #333; color: white; }
-        button { padding: 10px 15px; border-radius: 5px; border: none; background: var(--primary); color: black; font-weight: bold; cursor: pointer; }
-        button:disabled { opacity: 0.5; }
-        
-        /* Logs Panel */
-        #logs { height: 150px; overflow-y: auto; background: #000; padding: 10px; font-family: monospace; font-size: 0.8rem; border-top: 1px solid #333; display: none; }
-        #logs.open { display: block; }
-        .log-entry { margin: 2px 0; border-left: 3px solid transparent; padding-left: 5px; }
-        .log-info { border-color: var(--primary); color: #aaa; }
-        .log-success { border-color: var(--secondary); color: #fff; }
-        .log-error { border-color: red; color: #ff6b6b; }
-        
-        /* Mobile Adjustments */
-        @media (max-width: 600px) {
-            .controls { flex-direction: column; }
-            button { width: 100%; }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSINT Mobile</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
+         background: #121212; color: #e0e0e0; font-family: system-ui, sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 15px;
+           background: #1e1e1e; border-bottom: 1px solid #333; }
+  h1 { margin: 0; font-size: 1.2rem; color: #bb86fc; }
+  main { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; background: #000; }
+  form { display: flex; gap: 8px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+         background: #1e1e1e; border-top: 1px solid #333; }
+  input { flex: 1; min-width: 0; font-size: 16px; padding: 12px; border-radius: 6px;
+          border: 1px solid #444; background: #333; color: #fff; }
+  button { padding: 10px 16px; border: 0; border-radius: 6px; background: #bb86fc; color: #000; font-weight: bold; }
+  button:disabled { opacity: .5; }
+  #logsBtn { background: transparent; color: #bb86fc; border: 1px solid #bb86fc; }
+  .item { background: #1e1e1e; border: 1px solid #333; border-radius: 6px; padding: 10px;
+          margin-bottom: 8px; overflow-wrap: anywhere; }
+  .tag { display: block; font-size: .75rem; color: #03dac6; text-transform: uppercase; }
+  a { color: #bb86fc; }
+  .muted { color: #a0a0a0; }
+  .error { color: #ff6b6b; }
+  #logs { max-height: 30%; overflow-y: auto; padding: 8px 12px; font: .8rem monospace;
+          border-top: 1px solid #333; }
+</style>
 </head>
 <body>
-    <header>
-        <h1>🔍 OSINT Mobile</h1>
-        <button onclick="toggleLogs()" style="background: transparent; color: var(--primary); border: 1px solid var(--primary);">Logs</button>
-    </header>
-    
-    <main>
-        <div id="cy"></div>
-        <div id="logs"></div>
-    </main>
-    
-    <div class="controls">
-        <input type="text" id="queryInput" placeholder="Digite o alvo (Nome, Email, Domínio...)">
-        <button id="btnSearch" onclick="startSearch()">Buscar</button>
-    </div>
+<header>
+  <h1>🔍 OSINT Mobile</h1>
+  <button type="button" id="logsBtn">Logs</button>
+</header>
+<main id="output"><p class="muted">Digite um nome, usuário, e-mail, domínio ou IP e toque em Buscar.</p></main>
+<div id="logs" hidden></div>
+<form id="searchForm">
+  <input id="queryInput" type="search" enterkeyhint="search" minlength="2" maxlength="200"
+         placeholder="Digite o alvo..." autocomplete="off" required>
+  <button id="btnSearch">Buscar</button>
+</form>
+<script>
+  const $ = id => document.getElementById(id);
 
-    <script>
-        // Initialize Cytoscape
-        const cy = cytoscape({
-            container: document.getElementById('cy'),
-            elements: [],
-            style: [
-                { selector: 'node', style: { 'shape': 'ellipse', 'background-color': '#bb86fc', 'label': 'data(label)' } },
-                { selector: 'edge', style: { 'width': 1, 'line-color': '#ccc', 'target-arrow-color': '#ccc', 'target-arrow-shape': 'triangle' } }
-            ],
-            layout: {
-                name: 'cose',
-                animate: true,
-                animationDuration: 500
-            },
-            userPanningEnabled: false,
-            userZoomingEnabled: false
-        });
+  function add(parent, tag, text, cls) {
+    const el = document.createElement(tag);
+    if (text) el.textContent = text;
+    if (cls) el.className = cls;
+    parent.appendChild(el);
+    return el;
+  }
 
-        let eventSource = null;
+  function log(msg, cls = "muted") {
+    add($("logs"), "div", `[${new Date().toLocaleTimeString()}] ${msg}`, cls);
+  }
 
-        function toggleLogs() {
-            document.getElementById('logs').classList.toggle('open');
-        }
+  function card(item) {
+    const box = add($("output"), "div", "", "item");
+    add(box, "span", item.type, "tag");
+    if (item.url && item.url.startsWith("https://")) {
+      const a = add(box, "a", item.value);
+      a.href = item.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+    } else {
+      add(box, "span", item.value);
+    }
+  }
 
-        function log(msg, type = 'info') {
-            const div = document.createElement('div');
-            div.className = `log-entry log-${type}`;
-            div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-            const logsContainer = document.getElementById('logs');
-            logsContainer.appendChild(div);
-            logsContainer.scrollTop = logsContainer.scrollHeight;
-        }
+  $("logsBtn").addEventListener("click", () => $("logs").hidden = !$("logs").hidden);
 
-        async function startSearch() {
-            const query = document.getElementById('queryInput').value;
-            if (!query) return;
-            
-            const btn = document.getElementById('btnSearch');
-            btn.disabled = true;
-            btn.textContent = "Buscando...";
-            
-            // Clear previous graph
-            cy.elements().remove();
-            document.getElementById('logs').innerHTML = '';
-            
-            // Create Event Source
-            eventSource = new EventSource(`/api/search?q=${encodeURIComponent(query)}`);
-            
-            eventSource.onmessage = (event) => {
-                const data = JSON.parse(event.data);
-                log(data.message, data.type);
-                
-                if (data.type === 'node') {
-                    cy.add({
-                        group: 'nodes',
-                        data: { id: data.id, label: data.value, type: data.type }
-                    });
-                } else if (data.type === 'edge') {
-                    cy.add({
-                        group: 'edges',
-                        data: { id: `${data.source}_${data.target}`, source: data.source, target: data.target, label: data.relation }
-                    });
-                } else if (data.type === 'complete') {
-                    eventSource.close();
-                    btn.disabled = false;
-                    btn.textContent = "Buscar";
-                    log("Busca finalizada!", "success");
-                }
-            };
-            
-            eventSource.onerror = (err) => {
-                log("Erro na conexão", "error");
-                eventSource.close();
-                btn.disabled = false;
-            };
-        }
-    </script>
+  $("searchForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const q = $("queryInput").value.trim();
+    if (q.length < 2) return;
+
+    const btn = $("btnSearch");
+    btn.disabled = true;
+    btn.textContent = "Buscando...";
+    $("output").replaceChildren();
+    add($("output"), "p", "Buscando...", "muted");
+    log(`Buscando: ${q}`);
+
+    try {
+      const resp = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(70000) });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Erro ${resp.status}`);
+
+      $("output").replaceChildren();
+      add($("output"), "p", `Tipo detectado: ${data.kind}`, "muted");
+      data.errors.forEach(e => { add($("output"), "p", e, "error"); log(e, "error"); });
+      data.results.forEach(card);
+      if (!data.results.length) add($("output"), "p", "Nenhum resultado automático. Use os links abaixo.", "muted");
+      data.links.forEach(card);
+      log(`Concluído: ${data.results.length} resultado(s)`);
+    } catch (err) {
+      $("output").replaceChildren();
+      add($("output"), "p", `Erro: ${err.message}`, "error");
+      log(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Buscar";
+    }
+  });
+</script>
 </body>
 </html>
