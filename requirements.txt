@@ -5,3 +5,4 @@ python-dotenv==1.0.1
 httpx==0.28.1
 aiosqlite==0.20.0
 cryptography>=44.0.0
+dnspython==2.8.0
